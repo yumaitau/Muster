@@ -16,11 +16,13 @@ services:
       retries: 20
 
   minio:
-    # Chainguard build from 2026-11-04, past RELEASE.2026-09-22T19-25-18Z (CVE-2026-122267).
-    # Upstream minio/minio is archived and unpatched.
-    image: cgr.dev/chainguard/minio:latest@sha256:cee9a8e35885e93f14b3cb32960e5017aff74e2adfb52ba87c65003b0163886b
-    # The Chainguard image defaults to a non-root user, but existing minio-data volumes
-    # were populated by the old root-running image; run as root so they stay writable.
+    # pgsty/silo (maintained MinIO fork), RELEASE.2026-12-16T00-00-00Z, multi-arch index digest.
+    # Contains fix 40cd80e for CVE-2026-156782 (x-minio-fanout-list POST policy authz bypass)
+    # and supersedes the CVE-2026-122267 fix. Chainguard minio builds lack the fix as of 2026-12-21.
+    # Upstream minio/minio is archived and unpatched. Reads existing minio-data volumes as-is.
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
+    # Existing minio-data volumes were populated by root-running images; run as root so
+    # they stay writable.
     user: root
     command: server /data --console-address ":9001"
     environment:
@@ -31,11 +33,17 @@ services:
       - "9001:9001"
     volumes:
       - minio-data:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "--quiet"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   minio-init:
     image: minio/mc:RELEASE.2025-08-13T08-35-41Z
     depends_on:
-      - minio
+      minio:
+        condition: service_healthy
     entrypoint: >
       /bin/sh -c "
       mc alias set local http://minio:9000 ${STORAGE_ACCESS_KEY_ID:-minioadmin} ${STORAGE_SECRET_ACCESS_KEY:-minioadmin};
